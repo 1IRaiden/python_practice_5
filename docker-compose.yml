@@ -1,0 +1,132 @@
+version: "3.9"
+
+services:
+  # ─────────────────────────────── Databases ────────────────────────────────
+
+  postgres:
+    image: postgres:16-alpine
+    container_name: postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB}
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./init_db.sql:/docker-entrypoint-initdb.d/init_db.sql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER} -d ${POSTGRES_DB}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  elasticsearch:
+    image: elasticsearch:8.13.0
+    container_name: elasticsearch
+    restart: unless-stopped
+    environment:
+      - discovery.type=single-node
+      - xpack.security.enabled=false
+      - ES_JAVA_OPTS=-Xms512m -Xmx512m
+    ports:
+      - "9200:9200"
+    volumes:
+      - elasticsearch_data:/usr/share/elasticsearch/data
+    healthcheck:
+      test: ["CMD-SHELL", "curl -s http://localhost:9200/_cluster/health | grep -q '\"status\":\"green\"\\|\"status\":\"yellow\"'"]
+      interval: 15s
+      timeout: 10s
+      retries: 10
+
+  # ──────────────────────────────── Services ────────────────────────────────
+
+  purchase_service:
+    build:
+      context: ./purchase_service
+      dockerfile: Dockerfile
+    container_name: purchase_service
+    restart: unless-stopped
+    env_file: .env
+    ports:
+      - "${PURCHASE_SERVICE_PORT}:${PURCHASE_SERVICE_PORT}"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      POSTGRES_HOST: ${POSTGRES_HOST}
+      POSTGRES_PORT: ${POSTGRES_PORT}
+      POSTGRES_DB: ${POSTGRES_DB}
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      SEARCH_SERVICE_URL: ${SEARCH_SERVICE_URL}
+      PURCHASE_SERVICE_HOST: ${PURCHASE_SERVICE_HOST}
+      PURCHASE_SERVICE_PORT: ${PURCHASE_SERVICE_PORT}
+
+  search_service:
+    build:
+      context: ./search_service
+      dockerfile: Dockerfile
+    container_name: search_service
+    restart: unless-stopped
+    env_file: .env
+    ports:
+      - "${SEARCH_SERVICE_PORT}:${SEARCH_SERVICE_PORT}"
+    depends_on:
+      elasticsearch:
+        condition: service_healthy
+    environment:
+      ELASTICSEARCH_HOST: ${ELASTICSEARCH_HOST}
+      ELASTICSEARCH_PORT: ${ELASTICSEARCH_PORT}
+      ELASTICSEARCH_INDEX: ${ELASTICSEARCH_INDEX}
+      SEARCH_SERVICE_HOST: ${SEARCH_SERVICE_HOST}
+      SEARCH_SERVICE_PORT: ${SEARCH_SERVICE_PORT}
+
+  admin_panel:
+    build:
+      context: ./admin_panel
+      dockerfile: Dockerfile
+    container_name: admin_panel
+    restart: unless-stopped
+    env_file: .env
+    ports:
+      - "${ADMIN_PANEL_PORT}:${ADMIN_PANEL_PORT}"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      POSTGRES_HOST: ${POSTGRES_HOST}
+      POSTGRES_PORT: ${POSTGRES_PORT}
+      POSTGRES_DB: ${POSTGRES_DB}
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      ADMIN_PANEL_HOST: ${ADMIN_PANEL_HOST}
+      ADMIN_PANEL_PORT: ${ADMIN_PANEL_PORT}
+
+  etl_service:
+    build:
+      context: ./etl_service
+      dockerfile: Dockerfile
+    container_name: etl_service
+    restart: unless-stopped
+    env_file: .env
+    depends_on:
+      postgres:
+        condition: service_healthy
+      elasticsearch:
+        condition: service_healthy
+    environment:
+      POSTGRES_HOST: ${POSTGRES_HOST}
+      POSTGRES_PORT: ${POSTGRES_PORT}
+      POSTGRES_DB: ${POSTGRES_DB}
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      ELASTICSEARCH_HOST: ${ELASTICSEARCH_HOST}
+      ELASTICSEARCH_PORT: ${ELASTICSEARCH_PORT}
+      ELASTICSEARCH_INDEX: ${ELASTICSEARCH_INDEX}
+      ETL_INTERVAL_SECONDS: ${ETL_INTERVAL_SECONDS}
+
+volumes:
+  postgres_data:
+  elasticsearch_data:
