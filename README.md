@@ -190,3 +190,5 @@ ETL-сервис запускается автоматически и с инт�
 - Purchase Service: http://localhost:8000/docs
 - Search Service: http://localhost:8001/docs
 - Admin Panel: http://localhost:8002/docs
+# python_practice_5
+Homework
